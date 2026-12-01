@@ -1,0 +1,16 @@
+[package]
+name = "playing-cards"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "playing_cards"
+path = "src/lib.rs"
+
+[[bin]]
+name = "crazy-eights"
+path = "src/main.rs"
+
+[dependencies]
+crossterm = "0.29.0"
+rand = "0.10.4"
