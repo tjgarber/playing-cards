@@ -17,7 +17,7 @@ use crossterm::terminal;
 
 use playing_cards::actions::{self, Action, Flip, PickupOrDrop, Tap};
 use playing_cards::app::{App, Mode};
-use playing_cards::cards::{self, standard_deck, Card};
+use playing_cards::cards::{self, Card, standard_deck};
 use playing_cards::pile::Pile;
 use playing_cards::{timer, ui};
 
@@ -73,7 +73,9 @@ fn build_game() -> Game {
     let stock: Vec<_> = deck.drain(..).map(Card::locked).collect();
     // Not face down -- these cards are face up, just buried. Only the
     // top (what you actually match against) renders normally.
-    let mut discard = Pile::new("Discard", 8, 0).accepting(discard_accepts).stacked();
+    let mut discard = Pile::new("Discard", 8, 0)
+        .accepting(discard_accepts)
+        .stacked();
     let mut game = Game {
         app: App::new("crazy eights -- a playing_cards demo", piles),
         current: 0,
@@ -115,7 +117,13 @@ fn ai_take_turn(game: &mut Game, player: usize) -> String {
 
     let legal: Vec<usize> = {
         let discard = &game.app.piles[DISCARD];
-        game.app.piles[hand].cards.iter().enumerate().filter(|(_, c)| discard.can_accept(c)).map(|(i, _)| i).collect()
+        game.app.piles[hand]
+            .cards
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| discard.can_accept(c))
+            .map(|(i, _)| i)
+            .collect()
     };
 
     if let Some(&idx) = cards::choose(&legal) {
@@ -161,8 +169,12 @@ fn on_game_over(game: &mut Game) {
     let play_again_card = deck[0].face_up().locked();
     let quit_card = deck[1].face_up().locked();
 
-    game.app.piles.push(Pile::with_cards("Play Again", 10, 0, vec![play_again_card]));
-    game.app.piles.push(Pile::with_cards("Quit", 11, 0, vec![quit_card]));
+    game.app
+        .piles
+        .push(Pile::with_cards("Play Again", 10, 0, vec![play_again_card]));
+    game.app
+        .piles
+        .push(Pile::with_cards("Quit", 11, 0, vec![quit_card]));
     game.app.cursor = (PLAY_AGAIN, 0);
     game.app.hint = "tap a card: Play Again or Quit".to_string();
 }
@@ -231,25 +243,39 @@ fn space_tap(game: &mut Game) {
     }
     let (p, c) = game.app.cursor;
     let now = game.app.input_count;
-    let Some(card) = game.app.piles[p].cards.get(c).copied() else { return };
+    let Some(card) = game.app.piles[p].cards.get(c).copied() else {
+        return;
+    };
     if !card.just_tapped(now) || !card.moveable {
         return;
     }
 
     if p == HAND[0] {
         if !game.app.piles[DISCARD].can_accept(&card) {
-            game.app.say(format!("{}{} doesn't match the discard", card.rank.char(), card.suit.icon()));
+            game.app.say(format!(
+                "{}{} doesn't match the discard",
+                card.rank.char(),
+                card.suit.icon()
+            ));
             return;
         }
         let mut played = game.app.piles[p].cards.remove(c);
         played.face_up = true;
         game.app.piles[DISCARD].cards.push(played);
-        game.app.say(format!("tap-played {}{}", played.rank.char(), played.suit.icon()));
+        game.app.say(format!(
+            "tap-played {}{}",
+            played.rank.char(),
+            played.suit.icon()
+        ));
         end_human_turn(game);
     } else if p == STOCK {
         let drawn = game.app.piles[p].cards.remove(c);
         game.app.piles[HAND[0]].cards.push(drawn);
-        game.app.say(format!("tap-drew {}{}", drawn.rank.char(), drawn.suit.icon()));
+        game.app.say(format!(
+            "tap-drew {}{}",
+            drawn.rank.char(),
+            drawn.suit.icon()
+        ));
         end_human_turn(game);
     }
 }
@@ -339,12 +365,12 @@ fn handle_key(game: &mut Game, code: KeyCode) {
     // so h/l have nothing to do within one -- make them step between
     // the two piles too, same as j/k, so either direction works.
     match code {
-        KeyCode::Char('h') if game.winner.is_some() => game.app.move_up(),
-        KeyCode::Char('l') if game.winner.is_some() => game.app.move_down(),
-        KeyCode::Char('h') => game.app.move_left(),
-        KeyCode::Char('l') => game.app.move_right(),
-        KeyCode::Char('j') => game.app.move_down(),
-        KeyCode::Char('k') => game.app.move_up(),
+        KeyCode::Char('h') | KeyCode::Left if game.winner.is_some() => game.app.move_up(),
+        KeyCode::Char('l') | KeyCode::Right if game.winner.is_some() => game.app.move_down(),
+        KeyCode::Char('h') | KeyCode::Left => game.app.move_left(),
+        KeyCode::Char('l') | KeyCode::Right => game.app.move_right(),
+        KeyCode::Char('j') | KeyCode::Down => game.app.move_down(),
+        KeyCode::Char('k') | KeyCode::Up => game.app.move_up(),
         KeyCode::Char('W') => game.app.move_line_start(),
         KeyCode::Char('E') => game.app.move_line_end(),
         KeyCode::Char(' ') if game.winner.is_some() => game_over_tap(game),
@@ -360,7 +386,11 @@ fn handle_key(game: &mut Game, code: KeyCode) {
 
 fn main() -> io::Result<()> {
     terminal::enable_raw_mode()?;
-    crossterm::execute!(io::stdout(), terminal::EnterAlternateScreen, crossterm::cursor::Hide)?;
+    crossterm::execute!(
+        io::stdout(),
+        terminal::EnterAlternateScreen,
+        crossterm::cursor::Hide
+    )?;
 
     let mut game = build_game();
     let result = (|| -> io::Result<()> {
@@ -377,7 +407,11 @@ fn main() -> io::Result<()> {
         Ok(())
     })();
 
-    crossterm::execute!(io::stdout(), crossterm::cursor::Show, terminal::LeaveAlternateScreen)?;
+    crossterm::execute!(
+        io::stdout(),
+        crossterm::cursor::Show,
+        terminal::LeaveAlternateScreen
+    )?;
     terminal::disable_raw_mode()?;
     result
 }
