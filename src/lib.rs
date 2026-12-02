@@ -6,6 +6,7 @@
 pub mod actions;
 pub mod app;
 pub mod cards;
+pub mod command;
 pub mod pile;
 pub mod timer;
 pub mod ui;

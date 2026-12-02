@@ -18,8 +18,9 @@ use crossterm::terminal;
 use playing_cards::actions::{self, Action, Flip, PickupOrDrop, Tap};
 use playing_cards::app::{App, Mode};
 use playing_cards::cards::{self, standard_deck, Card};
+use playing_cards::command::{self, Command};
 use playing_cards::pile::Pile;
-use playing_cards::{timer, ui};
+use playing_cards::ui;
 
 const HAND: [usize; 4] = [0, 1, 2, 3];
 const STOCK: usize = 4;
@@ -30,8 +31,53 @@ const PLAY_AGAIN: usize = 6;
 const QUIT: usize = 7;
 const TICK: Duration = Duration::from_millis(250);
 
-const HELP_TEXT: &str =
-    "q quit  new deal again  help this  maxcards N  timer reset|pause|resume|set MM:SS";
+const HELP_TEXT: &str = "\
+CRAZY EIGHTS -- how to play
+
+You (\"You\") play against three computer opponents (P1, P2, P3), going \
+in turn order You -> P1 -> P2 -> P3 -> You. Everyone starts with a \
+7-card hand; the rest of the deck is the Stock, and one card is turned \
+up to start the Discard pile.
+
+On your turn, play a card from your hand onto Discard if it matches \
+the rank or suit of Discard's current top card, or draw a card from \
+Stock if you can't (or don't want to). The first player to empty their \
+hand wins.
+
+MOVING THE CURSOR
+  h / l    step left / right along the pile under the cursor
+  j / k    jump to the pile below / above, same screen column
+  w / e    jump to the start / end of the current pile
+
+PLAYING A CARD
+  space    tap: on a hand card, plays it onto Discard if legal;
+           on Stock's top card, draws it into your hand
+  a        pick up the card under the cursor, move to another pile,
+           then press a again to drop it there (same effect as
+           tapping, just two steps instead of one)
+  f        flip a card face up/down, where that's allowed
+
+OTHER KEYS
+  t        pause / resume the timer
+  q        quit immediately
+  :        enter a command (see below), Enter to run it, Esc to cancel
+
+COMMANDS (type : then one of these, then Enter)
+  :q  or  :quit              quit
+  :new                       start a brand new deal
+  :help                      show this help
+  :maxcards N                show up to N cards per pile before
+                              collapsing the rest into a \"<count>\"
+  :timer reset               reset the timer to its starting value
+  :timer pause / :timer resume
+                              pause or resume the timer
+  :timer set MM:SS           set the timer to a specific time
+
+Once someone wins, everyone's hand is revealed and two one-card piles
+appear -- Play Again and Quit. Move the cursor onto one (h/j/k/l all
+work) and press space to pick it.
+
+Press any key to close this help.";
 
 struct Game {
     app: App,
@@ -266,62 +312,19 @@ fn game_over_tap(game: &mut Game) {
     }
 }
 
-fn run_command(game: &mut Game) {
-    let cmd = game.app.command_buf.trim().to_string();
-    game.app.command_buf.clear();
-    game.app.mode = Mode::Normal;
-    let mut words = cmd.split_whitespace();
-    match words.next().unwrap_or("") {
-        "q" | "quit" => game.app.running = false,
-        "new" => *game = build_game(),
-        "help" => game.app.overlay = Some(HELP_TEXT.to_string()),
-        "maxcards" => match words.next().and_then(|w| w.parse::<usize>().ok()) {
-            Some(n) if n > 0 => {
-                game.app.max_visible = n;
-                game.app.say(format!("showing up to {n} cards per pile"));
-            }
-            _ => game.app.say("usage: :maxcards N"),
-        },
-        "timer" => match words.next() {
-            Some("reset") => {
-                game.app.timer.reset();
-                game.app.say("timer reset");
-            }
-            Some("pause") => {
-                game.app.timer.pause();
-                game.app.say("timer paused");
-            }
-            Some("resume") => {
-                game.app.timer.resume();
-                game.app.say("timer resumed");
-            }
-            Some("set") => match words.next().and_then(timer::parse_duration) {
-                Some(d) => {
-                    game.app.timer.set(d);
-                    game.app.say("timer set");
-                }
-                None => game.app.say("usage: :timer set MM:SS"),
-            },
-            _ => game.app.say("usage: :timer reset|pause|resume|set MM:SS"),
-        },
-        "" => {}
-        other => game.app.say(format!("unknown command: {other}")),
+fn run_command(game: &mut Game, cmd: &str) {
+    match command::parse(&mut game.app, cmd.trim(), HELP_TEXT) {
+        Command::Quit => game.app.running = false,
+        Command::NewGame => *game = build_game(),
+        Command::Handled => {}
+        Command::Unknown(other) => game.app.say(format!("unknown command: {other}")),
     }
 }
 
 fn handle_key(game: &mut Game, code: KeyCode) {
     if game.app.mode == Mode::Command {
-        match code {
-            KeyCode::Enter => run_command(game),
-            KeyCode::Esc => {
-                game.app.command_buf.clear();
-                game.app.mode = Mode::Normal;
-            }
-            KeyCode::Backspace => {
-                game.app.command_buf.pop();
-            }
-            KeyCode::Char(c) => game.app.command_buf.push(c),
-            _ => {}
+        if let Some(cmd) = game.app.handle_command_key(code) {
+            run_command(game, &cmd);
         }
         return;
     }
@@ -341,20 +344,14 @@ fn handle_key(game: &mut Game, code: KeyCode) {
     match code {
         KeyCode::Char('h') if game.winner.is_some() => game.app.move_up(),
         KeyCode::Char('l') if game.winner.is_some() => game.app.move_down(),
-        KeyCode::Char('h') => game.app.move_left(),
-        KeyCode::Char('l') => game.app.move_right(),
-        KeyCode::Char('j') => game.app.move_down(),
-        KeyCode::Char('k') => game.app.move_up(),
-        KeyCode::Char('W') => game.app.move_line_start(),
-        KeyCode::Char('E') => game.app.move_line_end(),
         KeyCode::Char(' ') if game.winner.is_some() => game_over_tap(game),
         KeyCode::Char('a') if game.winner.is_none() => perform(game, &PickupOrDrop),
         KeyCode::Char('f') if game.winner.is_none() => perform(game, &Flip),
         KeyCode::Char(' ') => space_tap(game),
-        KeyCode::Char('t') => game.app.timer.toggle(),
-        KeyCode::Char('q') => game.app.running = false,
         KeyCode::Char(':') => game.app.mode = Mode::Command,
-        _ => {}
+        _ => {
+            game.app.handle_navigation_key(code);
+        }
     }
 }
 
