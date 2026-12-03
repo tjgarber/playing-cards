@@ -1,3 +1,5 @@
+use crossterm::event::KeyCode;
+
 use crate::cards::Card;
 use crate::pile::Pile;
 use crate::timer::Timer;
@@ -13,11 +15,10 @@ pub type Cursor = (usize, usize);
 
 /// The controls the framework itself wires up, shown in the command
 /// bar whenever the player isn't typing a `:command`.
-pub const KEYBIND_LEGEND: &str =
-    "hjkl move  W/E line start/end  f flip  a pick up/drop  space tap  t timer  : command";
+pub const KEYBIND_LEGEND: &str = "[hjkl] move  [w/e] line start/end  [f] flip  [a] pick up/drop  [space] tap  [t] timer  [:] command";
 
 /// Shown in the status bar while a `:command` is being typed.
-pub const COMMAND_HELP: &str = "commands: q  new  help  maxcards N  timer reset|pause|resume|set MM:SS";
+pub const COMMAND_HELP: &str = ":q  :new  :help  :maxcards N  :timer reset|pause|resume|set MM:SS";
 
 pub const DEFAULT_MAX_VISIBLE: usize = 13;
 pub const DEFAULT_GUTTER_WIDTH: u16 = 10;
@@ -170,5 +171,53 @@ impl App {
         }
         actions.push("TAP");
         actions
+    }
+
+    /// Movement, timer-toggle, and quit -- the keys every game built on
+    /// this framework gets for free, regardless of its own rules.
+    /// Games handle their own keys first and fall back to this for
+    /// anything left over; returns `false` for a key it doesn't know,
+    /// so the caller can decide what (if anything) to do with it.
+    pub fn handle_navigation_key(&mut self, code: KeyCode) -> bool {
+        match code {
+            KeyCode::Char('h') => self.move_left(),
+            KeyCode::Char('l') => self.move_right(),
+            KeyCode::Char('j') => self.move_down(),
+            KeyCode::Char('k') => self.move_up(),
+            KeyCode::Char('w') => self.move_line_start(),
+            KeyCode::Char('e') => self.move_line_end(),
+            KeyCode::Char('t') => self.timer.toggle(),
+            KeyCode::Char('q') => self.running = false,
+            _ => return false,
+        }
+        true
+    }
+
+    /// Handles a keypress while `mode == Mode::Command`: edits
+    /// `command_buf` in place. Returns the finished command text once
+    /// Enter is pressed (buffer already drained, mode already reset to
+    /// `Normal`) for the game to parse; `None` otherwise, including
+    /// after Esc cancels the command.
+    pub fn handle_command_key(&mut self, code: KeyCode) -> Option<String> {
+        match code {
+            KeyCode::Enter => {
+                self.mode = Mode::Normal;
+                Some(std::mem::take(&mut self.command_buf))
+            }
+            KeyCode::Esc => {
+                self.command_buf.clear();
+                self.mode = Mode::Normal;
+                None
+            }
+            KeyCode::Backspace => {
+                self.command_buf.pop();
+                None
+            }
+            KeyCode::Char(c) => {
+                self.command_buf.push(c);
+                None
+            }
+            _ => None,
+        }
     }
 }
